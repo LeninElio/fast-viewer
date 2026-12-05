@@ -1,16 +1,9 @@
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::security::AppState;
-use crate::watcher::FolderWatcher;
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RootInfo {
-    pub path: String,
-    pub name: String,
-}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,96 +17,88 @@ pub struct FsEntry {
     pub is_hidden: bool,
 }
 
-#[tauri::command]
-pub async fn set_root_directory(
-    path: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<RootInfo, String> {
-    // Drop previous watcher before switching root
-    state.set_watcher(None);
-
-    let canonical = state.set_root(&path).map_err(|e| e.to_string())?;
-    let name = canonical
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| canonical.display().to_string());
-
-    if let Ok(watcher) = FolderWatcher::start(canonical.clone(), app) {
-        state.set_watcher(Some(watcher));
-    }
-
-    Ok(RootInfo {
-        path: canonical.to_string_lossy().to_string(),
-        name,
-    })
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenPathsResult {
+    pub files: Vec<FsEntry>,
 }
 
-#[tauri::command]
-pub async fn list_directory(
-    path: String,
-    state: State<'_, AppState>,
-) -> Result<Vec<FsEntry>, String> {
-    let canonical_dir = state.validate_path(&path).map_err(|e| e.to_string())?;
-    if !canonical_dir.is_dir() {
-        return Err("La ruta solicitada no es un directorio".to_string());
+fn build_fs_entry(path: &Path, metadata: &std::fs::Metadata) -> FsEntry {
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    let is_hidden = file_name.starts_with('.');
+    let is_dir = metadata.is_dir();
+    let size = if is_dir { 0 } else { metadata.len() };
+    let modified_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64);
+    let extension = if is_dir {
+        None
+    } else {
+        path.extension()
+            .map(|ext| ext.to_string_lossy().to_lowercase())
+    };
+    let normalized_path = dunce::simplified(path).to_string_lossy().to_string();
+
+    FsEntry {
+        name: file_name,
+        path: normalized_path,
+        is_dir,
+        size,
+        modified_ms,
+        extension,
+        is_hidden,
     }
+}
 
-    let mut read_dir = tokio::fs::read_dir(&canonical_dir)
-        .await
-        .map_err(|e| format!("No se pudo leer el directorio: {e}"))?;
+/// Opens ONLY the explicitly selected/dropped files without loading their parent directories.
+#[tauri::command]
+pub async fn open_paths(
+    paths: Vec<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<OpenPathsResult, String> {
+    let mut files: Vec<FsEntry> = Vec::new();
 
-    let mut entries = Vec::new();
-    while let Some(entry) = read_dir
-        .next_entry()
-        .await
-        .map_err(|e| format!("Error iterando directorio: {e}"))?
-    {
-        let entry_path = entry.path();
-        let file_name = entry.file_name().to_string_lossy().to_string();
-        let is_hidden = file_name.starts_with('.');
-
-        let metadata = match tokio::fs::metadata(&entry_path).await {
+    for raw in paths {
+        let canonical = match dunce::canonicalize(&raw) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let metadata = match std::fs::metadata(&canonical) {
             Ok(m) => m,
             Err(_) => continue,
         };
 
-        let is_dir = metadata.is_dir();
-        let size = if is_dir { 0 } else { metadata.len() };
-        let modified_ms = metadata
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64);
-
-        let extension = if is_dir {
-            None
-        } else {
-            entry_path
-                .extension()
-                .map(|ext| ext.to_string_lossy().to_lowercase())
-        };
-
-        let normalized_path = dunce::simplified(&entry_path)
-            .to_string_lossy()
-            .to_string();
-
-        entries.push(FsEntry {
-            name: file_name,
-            path: normalized_path,
-            is_dir,
-            size,
-            modified_ms,
-            extension,
-            is_hidden,
-        });
+        if metadata.is_file() {
+            if let Ok(allowed) = state.allow_file(&canonical.to_string_lossy()) {
+                state.watch_file(&app, allowed.clone());
+                files.push(build_fs_entry(&allowed, &metadata));
+            }
+        }
     }
 
-    entries.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    Ok(OpenPathsResult { files })
+}
 
-    Ok(entries)
+#[tauri::command]
+pub async fn close_file(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.unwatch_file(&path);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn take_initial_paths(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<OpenPathsResult, String> {
+    let initial = state.take_initial_paths();
+    if initial.is_empty() {
+        return Ok(OpenPathsResult { files: Vec::new() });
+    }
+    open_paths(initial, app, state).await
 }

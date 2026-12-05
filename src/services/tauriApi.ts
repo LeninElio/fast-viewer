@@ -1,12 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-
-export interface RootInfo {
-  path: string;
-  name: string;
-}
 
 export interface FsEntry {
   name: string;
@@ -16,6 +12,10 @@ export interface FsEntry {
   modifiedMs: number | null;
   extension: string | null;
   isHidden: boolean;
+}
+
+export interface OpenPathsResult {
+  files: FsEntry[];
 }
 
 export type ViewPayload =
@@ -67,21 +67,26 @@ export interface FsChangedEvent {
   paths: string[];
 }
 
-export async function pickFolder(): Promise<string | null> {
+export async function pickFiles(): Promise<string[]> {
   const selected = await open({
-    directory: true,
-    multiple: false,
-    title: "Seleccionar carpeta de documentos",
+    directory: false,
+    multiple: true,
+    title: "Abrir archivo(s)",
   });
-  return typeof selected === "string" ? selected : null;
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
 }
 
-export async function setRootDirectory(path: string): Promise<RootInfo> {
-  return invoke<RootInfo>("set_root_directory", { path });
+export async function openPaths(paths: string[]): Promise<OpenPathsResult> {
+  return invoke<OpenPathsResult>("open_paths", { paths });
 }
 
-export async function listDirectory(path: string): Promise<FsEntry[]> {
-  return invoke<FsEntry[]>("list_directory", { path });
+export async function closeFile(path: string): Promise<void> {
+  return invoke<void>("close_file", { path });
+}
+
+export async function takeInitialPaths(): Promise<OpenPathsResult> {
+  return invoke<OpenPathsResult>("take_initial_paths");
 }
 
 export async function loadDocument(path: string): Promise<ViewPayload> {
@@ -101,6 +106,26 @@ export async function onFsChanged(
 ): Promise<UnlistenFn> {
   return listen<FsChangedEvent>("fs-changed", (ev) => {
     handler(ev.payload);
+  });
+}
+
+export async function onFileDrop(handlers: {
+  onDragEnter: () => void;
+  onDragLeave: () => void;
+  onDrop: (paths: string[]) => void;
+}): Promise<UnlistenFn> {
+  return getCurrentWebview().onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === "enter" || payload.type === "over") {
+      handlers.onDragEnter();
+    } else if (payload.type === "leave") {
+      handlers.onDragLeave();
+    } else if (payload.type === "drop") {
+      handlers.onDragLeave();
+      if (payload.paths.length > 0) {
+        handlers.onDrop(payload.paths);
+      }
+    }
   });
 }
 
