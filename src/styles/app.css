@@ -324,17 +324,52 @@ body,
 }
 
 /* TabBar */
-.tabbar {
+.tabbar-wrapper {
   display: flex;
-  align-items: center;
-  gap: 2px;
+  align-items: stretch;
   height: 36px;
-  padding: 0 8px;
   background-color: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
   user-select: none;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.tabbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.tabbar-scroll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tabbar-scroll-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .tab-item {
@@ -802,7 +837,8 @@ body,
 }
 
 .minimap-outline {
-  width: 220px;
+  width: 248px;
+  min-width: 220px;
 }
 
 .minimap-code {
@@ -908,26 +944,30 @@ body,
 .minimap-outline-list {
   flex: 1;
   overflow-y: auto;
-  padding: 8px 6px;
+  padding: 12px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 
 .minimap-outline-item {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   width: 100%;
-  padding: 5px 8px;
+  padding: 6px 10px;
   border: none;
-  border-radius: 5px;
+  border-left: 2px solid transparent;
+  border-radius: 0 6px 6px 0;
   background: transparent;
   color: var(--text-secondary);
   font-size: 12.5px;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
 .minimap-outline-item:hover {
@@ -937,22 +977,50 @@ body,
 
 .minimap-outline-item.active {
   background-color: var(--bg-active);
+  border-left-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
 }
 
+.minimap-outline-item.level-1 {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-top: 4px;
+}
+
+.minimap-outline-item.level-1:first-child {
+  margin-top: 0;
+}
+
 .minimap-outline-item.level-2 {
-  padding-left: 16px;
+  padding-left: 14px;
+  border-left-color: var(--border-subtle);
+}
+
+.minimap-outline-item.level-2.active {
+  border-left-color: var(--accent);
 }
 
 .minimap-outline-item.level-3 {
-  padding-left: 24px;
+  padding-left: 22px;
   font-size: 12px;
+  border-left-color: var(--border-subtle);
+}
+
+.minimap-outline-item.level-3.active {
+  border-left-color: var(--accent);
 }
 
 .minimap-outline-item.level-4 {
-  padding-left: 32px;
+  padding-left: 30px;
   font-size: 11.5px;
+  color: var(--text-muted);
+  border-left-color: var(--border-subtle);
+}
+
+.minimap-outline-item.level-4.active {
+  border-left-color: var(--accent);
+  color: var(--accent);
 }
 
 .minimap-empty {
