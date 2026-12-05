@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, FileText, X } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, FileText, Plus, X } from "lucide-react";
 
 export interface DocumentTab {
   path: string;
@@ -15,6 +15,7 @@ interface TabBarProps {
   activePath: string | null;
   onSelect: (path: string) => void;
   onClose: (path: string) => void;
+  onAdd: () => void;
 }
 
 export const TabBar: React.FC<TabBarProps> = ({
@@ -22,6 +23,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   activePath,
   onSelect,
   onClose,
+  onAdd,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -58,8 +60,6 @@ export const TabBar: React.FC<TabBarProps> = ({
     requestAnimationFrame(updateScrollButtons);
   }, [activePath, tabs.length, updateScrollButtons]);
 
-  if (tabs.length === 0) return null;
-
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -78,8 +78,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   };
 
   return (
-    <div className="tabbar-wrapper">
-      {canScrollLeft && (
+    <div className="tabbar-inline">
+      {tabs.length > 0 && canScrollLeft && (
         <button
           type="button"
           className="tabbar-scroll-btn"
@@ -91,55 +91,57 @@ export const TabBar: React.FC<TabBarProps> = ({
         </button>
       )}
 
-      <div
-        ref={scrollerRef}
-        className="tabbar"
-        role="tablist"
-        aria-label="Documentos abiertos"
-        onWheel={handleWheel}
-        onScroll={updateScrollButtons}
-      >
-        {tabs.map((tab) => {
-          const isActive = tab.path === activePath;
-          return (
-            <div
-              key={tab.path}
-              role="tab"
-              aria-selected={isActive}
-              className={`tab-item ${isActive ? "active" : ""} ${tab.deleted ? "deleted" : ""}`}
-              onClick={() => onSelect(tab.path)}
-              onMouseDown={(e) => {
-                if (e.button === 1) {
-                  e.preventDefault();
-                  onClose(tab.path);
-                }
-              }}
-              title={tab.deleted ? `${tab.path} (eliminado en disco)` : tab.path}
-            >
-              {tab.deleted ? (
-                <AlertCircle size={13} className="tab-deleted-icon" />
-              ) : (
-                <FileText size={13} />
-              )}
-              <span className="tab-title">{tab.name}</span>
-              <button
-                type="button"
-                className="tab-close"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClose(tab.path);
+      {tabs.length > 0 && (
+        <div
+          ref={scrollerRef}
+          className="tabbar"
+          role="tablist"
+          aria-label="Documentos abiertos"
+          onWheel={handleWheel}
+          onScroll={updateScrollButtons}
+        >
+          {tabs.map((tab) => {
+            const isActive = tab.path === activePath;
+            return (
+              <div
+                key={tab.path}
+                role="tab"
+                aria-selected={isActive}
+                className={`tab-item ${isActive ? "active" : ""} ${tab.deleted ? "deleted" : ""}`}
+                onClick={() => onSelect(tab.path)}
+                onMouseDown={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    onClose(tab.path);
+                  }
                 }}
-                title="Cerrar pestaña (Ctrl+W)"
-                aria-label={`Cerrar ${tab.name}`}
+                title={tab.deleted ? `${tab.path} (eliminado en disco)` : tab.path}
               >
-                <X size={13} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+                {tab.deleted ? (
+                  <AlertCircle size={13} className="tab-deleted-icon" />
+                ) : (
+                  <FileText size={13} className="tab-file-icon" />
+                )}
+                <span className="tab-title">{tab.name}</span>
+                <button
+                  type="button"
+                  className="tab-close"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClose(tab.path);
+                  }}
+                  title="Cerrar pestaña (Ctrl+W)"
+                  aria-label={`Cerrar ${tab.name}`}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
-      {canScrollRight && (
+      {tabs.length > 0 && canScrollRight && (
         <button
           type="button"
           className="tabbar-scroll-btn"
@@ -150,6 +152,18 @@ export const TabBar: React.FC<TabBarProps> = ({
           <ChevronRight size={14} />
         </button>
       )}
+
+      <button
+        type="button"
+        className="tabbar-add-btn"
+        onClick={onAdd}
+        title="Abrir archivo(s) (Ctrl+O)"
+        aria-label="Abrir archivo"
+      >
+        <Plus size={15} />
+      </button>
+
+      <div className="titlebar-drag-spacer" data-tauri-drag-region />
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   AlertCircle,
   FilePlus2,
@@ -8,6 +9,7 @@ import {
   Sun,
   Upload,
 } from "lucide-react";
+import appIcon from "./assets/app-icon.png";
 import {
   ViewPayload,
   closeFile,
@@ -74,6 +76,7 @@ export default function App() {
   const [docError, setDocError] = useState<string | null>(null);
   const [showMinimap, setShowMinimap] = useState(true);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
 
   // Store per-tab scroll/page/zoom in a ref so scrolling never triggers App re-renders
   const viewStateRef = useRef<Record<string, TabViewState>>({});
@@ -276,6 +279,30 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activePath, tabs, payloads, handlePickFiles, handleCloseTab, loadFilePayload]);
 
+  // Track native window maximized state for custom titlebar controls
+  useEffect(() => {
+    const appWindow = getCurrentWindow();
+    let unlisten: (() => void) | null = null;
+    appWindow
+      .isMaximized()
+      .then(setIsMaximized)
+      .catch(() => {});
+    appWindow
+      .onResized(() => {
+        appWindow
+          .isMaximized()
+          .then(setIsMaximized)
+          .catch(() => {});
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
   // Sync color-scheme across storage events
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -302,70 +329,52 @@ export default function App() {
     [],
   );
 
+  const handleWindowMinimize = useCallback(() => {
+    void getCurrentWindow().minimize().catch(() => {});
+  }, []);
+
+  const handleWindowToggleMaximize = useCallback(() => {
+    void getCurrentWindow().toggleMaximize().catch(() => {});
+  }, []);
+
+  const handleWindowClose = useCallback(() => {
+    void getCurrentWindow().close().catch(() => {});
+  }, []);
+
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
   const activePayload = activePath ? payloads[activePath] ?? null : null;
   const savedViewState = activePath ? viewStateRef.current[activePath] : undefined;
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-left">
+      <header className="titlebar">
+        <div
+          className="titlebar-brand"
+          data-tauri-drag-region
+          title="Fast Viewer"
+        >
+          <img
+            src={appIcon}
+            alt="Fast Viewer"
+            className="titlebar-icon"
+            draggable={false}
+            data-tauri-drag-region
+          />
+        </div>
+
+        <div className="titlebar-left-tools">
           <button
             type="button"
-            className={`btn btn-icon ${showMinimap ? "btn-active" : ""}`}
+            className={`titlebar-tool-btn ${showMinimap ? "btn-active" : ""}`}
             onClick={() => setShowMinimap((v) => !v)}
             title="Mostrar/Ocultar minimapa (Ctrl+M)"
             aria-label="Mostrar u ocultar minimapa"
             aria-pressed={showMinimap}
           >
-            <MapIcon size={16} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void handlePickFiles()}
-            title="Abrir archivo(s) (Ctrl+O)"
-          >
-            <FilePlus2 size={15} />
-            Abrir archivo
-          </button>
-          {activeTab && (
-            <span className="root-badge" title={activeTab.path}>
-              {activeTab.name}
-            </span>
-          )}
-        </div>
-        <div className="topbar-right">
-          {activePath && (
-            <button
-              type="button"
-              className="btn btn-icon"
-              onClick={() => void loadFilePayload(activePath)}
-              title="Recargar documento actual"
-              aria-label="Recargar documento actual"
-            >
-              <RefreshCw size={14} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={toggleColorScheme}
-            title="Cambiar tema claro/oscuro"
-          >
-            <span className="theme-icon-light">
-              <Sun size={15} />
-              <span className="sr-only">Cambiar a tema claro</span>
-            </span>
-            <span className="theme-icon-dark">
-              <Moon size={15} />
-              <span className="sr-only">Cambiar a tema oscuro</span>
-            </span>
+            <MapIcon size={15} />
           </button>
         </div>
-      </header>
 
-      <main className="main-panel">
         <TabBar
           tabs={tabs}
           activePath={activePath}
@@ -376,7 +385,99 @@ export default function App() {
             }
           }}
           onClose={handleCloseTab}
+          onAdd={() => void handlePickFiles()}
         />
+
+        <div className="titlebar-actions">
+          {activePath && (
+            <button
+              type="button"
+              className="titlebar-tool-btn"
+              onClick={() => void loadFilePayload(activePath)}
+              title="Recargar documento actual"
+              aria-label="Recargar documento actual"
+            >
+              <RefreshCw size={14} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="titlebar-tool-btn"
+            onClick={toggleColorScheme}
+            title="Cambiar tema claro/oscuro"
+          >
+            <span className="theme-icon-light">
+              <Sun size={14} />
+              <span className="sr-only">Cambiar a tema claro</span>
+            </span>
+            <span className="theme-icon-dark">
+              <Moon size={14} />
+              <span className="sr-only">Cambiar a tema oscuro</span>
+            </span>
+          </button>
+        </div>
+
+        <div className="window-controls" aria-label="Controles de ventana">
+          <button
+            type="button"
+            className="window-btn"
+            onClick={handleWindowMinimize}
+            title="Minimizar"
+            aria-label="Minimizar ventana"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M1 5h8" stroke="currentColor" strokeWidth="1.1" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="window-btn"
+            onClick={handleWindowToggleMaximize}
+            title={isMaximized ? "Restaurar" : "Maximizar"}
+            aria-label={isMaximized ? "Restaurar ventana" : "Maximizar ventana"}
+          >
+            {isMaximized ? (
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path
+                  d="M2.5 3.5h5v5h-5zM3.5 3.5v-1.5h5v5h-1.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.1"
+                />
+              </svg>
+            ) : (
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <rect
+                  x="1.5"
+                  y="1.5"
+                  width="7"
+                  height="7"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.1"
+                />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            className="window-btn window-btn-close"
+            onClick={handleWindowClose}
+            title="Cerrar"
+            aria-label="Cerrar ventana"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path
+                d="M1.5 1.5l7 7M8.5 1.5l-7 7"
+                stroke="currentColor"
+                strokeWidth="1.15"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main className="main-panel">
 
         {activeTab?.deleted && (
           <div className="viewer-warning" role="alert">
