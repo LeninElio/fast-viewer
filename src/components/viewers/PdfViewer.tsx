@@ -5,6 +5,7 @@ import {
   ChevronRight,
   RotateCcw,
   Search,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -237,6 +238,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
   const [matchingPages, setMatchingPages] = useState<number[]>([]);
   const [matchIndex, setMatchIndex] = useState(0);
   const [searching, setSearching] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const registerPageEl = useCallback(
     (pageNum: number, el: HTMLDivElement | null) => {
@@ -387,116 +390,27 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
 
   const pages = Array.from({ length: numPages }, (_, i) => i + 1);
 
+  useEffect(() => {
+    if (showSearch) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }, [showSearch]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setShowSearch(true);
+      } else if (e.key === "Escape" && showSearch) {
+        setShowSearch(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showSearch]);
+
   return (
     <div className="viewer-container">
-      <div className="viewer-toolbar">
-        <div className="viewer-toolbar-group">
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => scrollToPage(Math.max(1, currentPage - 1))}
-            disabled={currentPage <= 1}
-            title="Página anterior"
-            aria-label="Página anterior"
-          >
-            <ChevronLeft size={15} />
-          </button>
-          <span className="toolbar-label">
-            Página{" "}
-            <input
-              type="number"
-              className="page-input"
-              min={1}
-              max={Math.max(1, numPages)}
-              value={currentPage}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v) && v >= 1 && v <= numPages) {
-                  scrollToPage(v);
-                }
-              }}
-              aria-label="Número de página"
-            />{" "}
-            de {numPages || "—"}
-          </span>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => scrollToPage(Math.min(numPages, currentPage + 1))}
-            disabled={currentPage >= numPages}
-            title="Página siguiente"
-            aria-label="Página siguiente"
-          >
-            <ChevronRight size={15} />
-          </button>
-        </div>
-
-        <div className="viewer-toolbar-group">
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
-            title="Alejar"
-            aria-label="Alejar"
-          >
-            <ZoomOut size={15} />
-          </button>
-          <span className="toolbar-label">{Math.round(zoom * 100)}%</span>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setZoom((z) => Math.min(3.5, +(z + 0.15).toFixed(2)))}
-            title="Acercar"
-            aria-label="Acercar"
-          >
-            <ZoomIn size={15} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setZoom(1.15)}
-            title="Restablecer zoom"
-            aria-label="Restablecer zoom"
-          >
-            <RotateCcw size={14} />
-          </button>
-        </div>
-
-        <div className="viewer-toolbar-group">
-          <input
-            type="search"
-            className="toolbar-search"
-            placeholder="Buscar en PDF..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                if (matchingPages.length > 0 && !searching) {
-                  goNextMatch();
-                } else {
-                  void handleSearch();
-                }
-              }
-            }}
-            aria-label="Buscar texto en el PDF"
-          />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void handleSearch()}
-            disabled={searching || !searchQuery.trim()}
-          >
-            <Search size={14} />
-            {searching ? "..." : "Buscar"}
-          </button>
-          {matchingPages.length > 0 && (
-            <button type="button" className="btn" onClick={goNextMatch}>
-              {matchIndex + 1}/{matchingPages.length}
-            </button>
-          )}
-        </div>
-      </div>
-
       <div className="viewer-split">
         {showMinimap && pdfDoc && (
           <aside
@@ -525,29 +439,172 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
           </aside>
         )}
 
-        <div
-          ref={viewportRef}
-          className="pdf-viewport"
-          onScroll={handleScroll}
-          aria-label={`Visor PDF: ${fileName}`}
-        >
-          {loading && <div className="viewer-status">Cargando documento PDF...</div>}
-          {error && <div className="viewer-error">{error}</div>}
-          {!error && pdfDoc && (
-            <div className="pdf-pages-stack">
-              {pages.map((p) => (
-                <PdfPageItem
-                  key={p}
-                  doc={pdfDoc}
-                  pageNumber={p}
-                  zoom={zoom}
-                  defaultSize={defaultSize}
-                  scrollRoot={viewportRef.current}
-                  onRegisterEl={registerPageEl}
+        <div className="viewer-stage">
+          <div
+            ref={viewportRef}
+            className="pdf-viewport"
+            onScroll={handleScroll}
+            aria-label={`Visor PDF: ${fileName}`}
+          >
+            {loading && <div className="viewer-status">Cargando documento PDF...</div>}
+            {error && <div className="viewer-error">{error}</div>}
+            {!error && pdfDoc && (
+              <div className="pdf-pages-stack">
+                {pages.map((p) => (
+                  <PdfPageItem
+                    key={p}
+                    doc={pdfDoc}
+                    pageNumber={p}
+                    zoom={zoom}
+                    defaultSize={defaultSize}
+                    scrollRoot={viewportRef.current}
+                    onRegisterEl={registerPageEl}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="floating-dock-anchor">
+            {showSearch && (
+              <div className="floating-search-bar" role="search">
+                <Search size={14} className="floating-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  className="floating-search-input"
+                  placeholder="Buscar en PDF..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      if (matchingPages.length > 0 && !searching) {
+                        goNextMatch();
+                      } else {
+                        void handleSearch();
+                      }
+                    }
+                  }}
+                  aria-label="Buscar texto en el PDF"
                 />
-              ))}
+                <button
+                  type="button"
+                  className="dock-pill-btn"
+                  onClick={() => void handleSearch()}
+                  disabled={searching || !searchQuery.trim()}
+                >
+                  {searching ? "..." : "Buscar"}
+                </button>
+                {matchingPages.length > 0 && (
+                  <button
+                    type="button"
+                    className="dock-pill-btn"
+                    onClick={goNextMatch}
+                    title="Siguiente coincidencia"
+                  >
+                    {matchIndex + 1}/{matchingPages.length}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="dock-btn"
+                  onClick={() => setShowSearch(false)}
+                  title="Cerrar búsqueda (Esc)"
+                  aria-label="Cerrar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
+            <div className="floating-dock" role="toolbar" aria-label="Controles de PDF">
+              <div className="dock-group">
+                <button
+                  type="button"
+                  className="dock-btn"
+                  onClick={() => scrollToPage(Math.max(1, currentPage - 1))}
+                  disabled={currentPage <= 1}
+                  title="Página anterior"
+                  aria-label="Página anterior"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <span className="dock-page-indicator">
+                  <input
+                    type="number"
+                    className="dock-page-input"
+                    min={1}
+                    max={Math.max(1, numPages)}
+                    value={currentPage}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (!Number.isNaN(v) && v >= 1 && v <= numPages) {
+                        scrollToPage(v);
+                      }
+                    }}
+                    aria-label="Número de página"
+                  />
+                  <span className="dock-muted">/ {numPages || "—"}</span>
+                </span>
+                <button
+                  type="button"
+                  className="dock-btn"
+                  onClick={() => scrollToPage(Math.min(numPages, currentPage + 1))}
+                  disabled={currentPage >= numPages}
+                  title="Página siguiente"
+                  aria-label="Página siguiente"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              <span className="dock-divider" aria-hidden="true" />
+
+              <div className="dock-group">
+                <button
+                  type="button"
+                  className="dock-btn"
+                  onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
+                  title="Alejar"
+                  aria-label="Alejar"
+                >
+                  <ZoomOut size={15} />
+                </button>
+                <span className="dock-value">{Math.round(zoom * 100)}%</span>
+                <button
+                  type="button"
+                  className="dock-btn"
+                  onClick={() => setZoom((z) => Math.min(3.5, +(z + 0.15).toFixed(2)))}
+                  title="Acercar"
+                  aria-label="Acercar"
+                >
+                  <ZoomIn size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="dock-btn"
+                  onClick={() => setZoom(initialZoom)}
+                  title="Restablecer zoom"
+                  aria-label="Restablecer zoom"
+                >
+                  <RotateCcw size={13} />
+                </button>
+              </div>
+
+              <span className="dock-divider" aria-hidden="true" />
+
+              <button
+                type="button"
+                className={`dock-btn ${showSearch ? "dock-btn-active" : ""}`}
+                onClick={() => setShowSearch((v) => !v)}
+                title="Buscar en PDF (Ctrl+F)"
+                aria-label="Buscar en PDF"
+                aria-pressed={showSearch}
+              >
+                <Search size={14} />
+              </button>
             </div>
-          )}
+          </div>
         </div>
       </div>
     </div>

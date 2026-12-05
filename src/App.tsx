@@ -6,10 +6,17 @@ import {
   Map as MapIcon,
   Moon,
   RefreshCw,
+  Settings,
   Sun,
   Upload,
 } from "lucide-react";
 import appIcon from "./assets/app-icon.png";
+import {
+  AppSettings,
+  DEFAULT_SETTINGS,
+  SettingsModal,
+  ThemePreference,
+} from "./components/SettingsModal";
 import {
   ViewPayload,
   closeFile,
@@ -34,33 +41,47 @@ interface TabViewState {
   scrollTop?: number;
 }
 
-function toggleColorScheme() {
-  const meta = document.querySelector<HTMLMetaElement>(
-    'meta[name="color-scheme"]',
-  );
-  if (!meta) return;
-  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const stored = localStorage.getItem("color-scheme");
-  const currentRendered =
-    stored === "dark" || stored === "light"
-      ? stored
-      : systemDark
-        ? "dark"
-        : "light";
-  const target = currentRendered === "dark" ? "light" : "dark";
-  const systemScheme = systemDark ? "dark" : "light";
+const SETTINGS_STORAGE_KEY = "fv-settings";
 
+function loadStoredSettings(): AppSettings {
   try {
-    if (target === systemScheme) {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const storedScheme = localStorage.getItem("color-scheme");
+    const themeFromScheme: ThemePreference =
+      storedScheme === "dark" || storedScheme === "light" ? storedScheme : "system";
+    if (!raw) {
+      return { ...DEFAULT_SETTINGS, theme: themeFromScheme };
+    }
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      theme: parsed.theme ?? themeFromScheme,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function applyThemePreference(theme: ThemePreference) {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  try {
+    if (theme === "system") {
       localStorage.removeItem("color-scheme");
-      meta.content = "light dark";
+      if (meta) meta.content = "light dark";
     } else {
-      localStorage.setItem("color-scheme", target);
-      meta.content = target;
+      localStorage.setItem("color-scheme", theme);
+      if (meta) meta.content = theme;
     }
   } catch {
-    meta.content = target;
+    if (meta) meta.content = theme === "system" ? "light dark" : theme;
   }
+}
+
+function getNextToggleTheme(current: ThemePreference): ThemePreference {
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const effective = current === "system" ? (systemDark ? "dark" : "light") : current;
+  return effective === "dark" ? "light" : "dark";
 }
 
 function fileNameFromPath(p: string): string {
@@ -74,9 +95,53 @@ export default function App() {
   const [payloads, setPayloads] = useState<Record<string, ViewPayload>>({});
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
-  const [showMinimap, setShowMinimap] = useState(true);
+  const [settings, setSettings] = useState<AppSettings>(loadStoredSettings);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
+
+  const showMinimap = settings.showMinimap;
+
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const resetSettings = useCallback(() => {
+    setSettings(DEFAULT_SETTINGS);
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      theme: getNextToggleTheme(prev.theme),
+    }));
+  }, []);
+
+  // Persist and apply settings (theme + CSS variables)
+  useEffect(() => {
+    applyThemePreference(settings.theme);
+    const root = document.documentElement;
+    const docFont =
+      settings.fontScale === "sm" ? "13px" : settings.fontScale === "lg" ? "16px" : "14.5px";
+    const codeFont =
+      settings.fontScale === "sm" ? "12px" : settings.fontScale === "lg" ? "14.5px" : "13px";
+    const mdWidth =
+      settings.markdownWidth === "compact"
+        ? "720px"
+        : settings.markdownWidth === "wide"
+          ? "1080px"
+          : "860px";
+
+    root.style.setProperty("--doc-font-size", docFont);
+    root.style.setProperty("--code-font-size", codeFont);
+    root.style.setProperty("--markdown-max-width", mdWidth);
+
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [settings]);
 
   // Store per-tab scroll/page/zoom in a ref so scrolling never triggers App re-renders
   const viewStateRef = useRef<Record<string, TabViewState>>({});
@@ -255,7 +320,10 @@ export default function App() {
         void handlePickFiles();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "m") {
         e.preventDefault();
-        setShowMinimap((v) => !v);
+        setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }));
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+        e.preventDefault();
+        setSettingsOpen((v) => !v);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
         if (activePath) {
           e.preventDefault();
@@ -366,7 +434,7 @@ export default function App() {
           <button
             type="button"
             className={`titlebar-tool-btn ${showMinimap ? "btn-active" : ""}`}
-            onClick={() => setShowMinimap((v) => !v)}
+            onClick={() => updateSettings({ showMinimap: !showMinimap })}
             title="Mostrar/Ocultar minimapa (Ctrl+M)"
             aria-label="Mostrar u ocultar minimapa"
             aria-pressed={showMinimap}
@@ -403,7 +471,7 @@ export default function App() {
           <button
             type="button"
             className="titlebar-tool-btn"
-            onClick={toggleColorScheme}
+            onClick={handleToggleTheme}
             title="Cambiar tema claro/oscuro"
           >
             <span className="theme-icon-light">
@@ -414,6 +482,15 @@ export default function App() {
               <Moon size={14} />
               <span className="sr-only">Cambiar a tema oscuro</span>
             </span>
+          </button>
+          <button
+            type="button"
+            className={`titlebar-tool-btn ${settingsOpen ? "btn-active" : ""}`}
+            onClick={() => setSettingsOpen(true)}
+            title="Configuración (Ctrl+,)"
+            aria-label="Abrir configuración"
+          >
+            <Settings size={14} />
           </button>
         </div>
 
@@ -518,7 +595,7 @@ export default function App() {
                 fileName={activePayload.fileName}
                 showMinimap={showMinimap}
                 initialPage={savedViewState?.page ?? 1}
-                initialZoom={savedViewState?.zoom ?? 1.15}
+                initialZoom={savedViewState?.zoom ?? settings.defaultPdfZoom}
                 onStateChange={(st) => updateViewState(activePath, st)}
               />
             )}
@@ -578,6 +655,14 @@ export default function App() {
           </>
         ) : null}
       </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        onChange={updateSettings}
+        onReset={resetSettings}
+        onClose={() => setSettingsOpen(false)}
+      />
 
       {isDragOver && (
         <div className="drop-overlay" aria-live="polite">
