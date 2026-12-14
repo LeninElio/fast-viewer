@@ -18,15 +18,22 @@ import {
   ThemePreference,
 } from "./components/SettingsModal";
 import {
+  BackgroundSettings,
+  DEFAULT_BACKGROUND_SETTINGS,
+  UpdateBackgroundSettingsInput,
   ViewPayload,
   closeFile,
+  getBackgroundSettings,
   getSyntaxCss,
   loadDocument,
   onFileDrop,
   onFsChanged,
+  onOpenExternalFiles,
+  onTriggerOpenDialog,
   openPaths,
   pickFiles,
   takeInitialPaths,
+  updateBackgroundSettings,
 } from "./services/tauriApi";
 import { DocumentTab, TabBar } from "./components/TabBar";
 import { PdfViewer } from "./components/viewers/PdfViewer";
@@ -96,6 +103,10 @@ export default function App() {
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>(loadStoredSettings);
+  const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings>(
+    DEFAULT_BACKGROUND_SETTINGS,
+  );
+  const [backgroundError, setBackgroundError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -106,9 +117,27 @@ export default function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleUpdateBackground = useCallback(
+    async (patch: UpdateBackgroundSettingsInput) => {
+      setBackgroundError(null);
+      try {
+        const next = await updateBackgroundSettings(patch);
+        setBackgroundSettings(next);
+      } catch (err) {
+        setBackgroundError(String(err));
+      }
+    },
+    [],
+  );
+
   const resetSettings = useCallback(() => {
     setSettings(DEFAULT_SETTINGS);
-  }, []);
+    void handleUpdateBackground({
+      keepInBackground: DEFAULT_BACKGROUND_SETTINGS.keepInBackground,
+      globalShortcutEnabled: DEFAULT_BACKGROUND_SETTINGS.globalShortcutEnabled,
+      globalShortcut: DEFAULT_BACKGROUND_SETTINGS.globalShortcut,
+    });
+  }, [handleUpdateBackground]);
 
   const handleToggleTheme = useCallback(() => {
     setSettings((prev) => ({
@@ -209,12 +238,18 @@ export default function App() {
     [openFileTab],
   );
 
+  const isPickingRef = useRef(false);
+
   const handlePickFiles = useCallback(async () => {
+    if (isPickingRef.current) return;
+    isPickingRef.current = true;
     try {
       const picked = await pickFiles();
       await handleOpenPaths(picked);
     } catch (err) {
       setDocError(String(err));
+    } finally {
+      isPickingRef.current = false;
     }
   }, [handleOpenPaths]);
 
@@ -242,6 +277,13 @@ export default function App() {
     [activePath],
   );
 
+  // Load background & global shortcut settings from Rust backend
+  useEffect(() => {
+    getBackgroundSettings()
+      .then(setBackgroundSettings)
+      .catch(() => {});
+  }, []);
+
   // Open files passed via CLI args ("Abrir con..." / shortcut) on startup
   useEffect(() => {
     takeInitialPaths()
@@ -252,6 +294,33 @@ export default function App() {
       })
       .catch(() => {});
   }, [openFileTab]);
+
+  // Listen to files opened via global shortcut (Explorer selection) or second instance
+  useEffect(() => {
+    let unlistenFiles: (() => void) | null = null;
+    let unlistenDialog: (() => void) | null = null;
+
+    onOpenExternalFiles((paths) => {
+      void handleOpenPaths(paths);
+    })
+      .then((fn) => {
+        unlistenFiles = fn;
+      })
+      .catch(() => {});
+
+    onTriggerOpenDialog(() => {
+      void handlePickFiles();
+    })
+      .then((fn) => {
+        unlistenDialog = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      unlistenFiles?.();
+      unlistenDialog?.();
+    };
+  }, [handleOpenPaths, handlePickFiles]);
 
   // Native Tauri v2 Drag & Drop (opens ONLY dropped files)
   useEffect(() => {
@@ -540,8 +609,16 @@ export default function App() {
             type="button"
             className="window-btn window-btn-close"
             onClick={handleWindowClose}
-            title="Cerrar"
-            aria-label="Cerrar ventana"
+            title={
+              backgroundSettings.keepInBackground
+                ? "Ocultar en segundo plano (bandeja del sistema)"
+                : "Cerrar"
+            }
+            aria-label={
+              backgroundSettings.keepInBackground
+                ? "Ocultar ventana en segundo plano"
+                : "Cerrar ventana"
+            }
           >
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
               <path
@@ -659,9 +736,15 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        backgroundSettings={backgroundSettings}
+        backgroundError={backgroundError}
         onChange={updateSettings}
+        onUpdateBackground={(patch) => void handleUpdateBackground(patch)}
         onReset={resetSettings}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setBackgroundError(null);
+          setSettingsOpen(false);
+        }}
       />
 
       {isDragOver && (

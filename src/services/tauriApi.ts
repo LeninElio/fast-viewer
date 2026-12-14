@@ -67,6 +67,27 @@ export interface FsChangedEvent {
   paths: string[];
 }
 
+export interface BackgroundSettings {
+  keepInBackground: boolean;
+  globalShortcutEnabled: boolean;
+  globalShortcut: string;
+  autostartEnabled: boolean;
+}
+
+export interface UpdateBackgroundSettingsInput {
+  keepInBackground?: boolean;
+  globalShortcutEnabled?: boolean;
+  globalShortcut?: string;
+  autostartEnabled?: boolean;
+}
+
+export const DEFAULT_BACKGROUND_SETTINGS: BackgroundSettings = {
+  keepInBackground: true,
+  globalShortcutEnabled: true,
+  globalShortcut: "Ctrl+Alt+O",
+  autostartEnabled: false,
+};
+
 export async function pickFiles(): Promise<string[]> {
   const selected = await open({
     directory: false,
@@ -99,6 +120,38 @@ export async function getSyntaxCss(): Promise<string> {
 
 export async function openExternally(path: string): Promise<void> {
   await openPath(path);
+}
+
+export async function getBackgroundSettings(): Promise<BackgroundSettings> {
+  return invoke<BackgroundSettings>("get_background_settings");
+}
+
+export async function updateBackgroundSettings(
+  input: UpdateBackgroundSettingsInput,
+): Promise<BackgroundSettings> {
+  return invoke<BackgroundSettings>("update_background_settings", { input });
+}
+
+export async function quitApp(): Promise<void> {
+  return invoke<void>("quit_app");
+}
+
+export async function onOpenExternalFiles(
+  handler: (paths: string[]) => void,
+): Promise<UnlistenFn> {
+  return listen<string[]>("open-external-files", (ev) => {
+    if (Array.isArray(ev.payload) && ev.payload.length > 0) {
+      handler(ev.payload);
+    }
+  });
+}
+
+export async function onTriggerOpenDialog(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  return listen<void>("trigger-open-dialog", () => {
+    handler();
+  });
 }
 
 export async function onFsChanged(

@@ -1,5 +1,9 @@
-import React, { useEffect, useRef } from "react";
-import { RotateCcw, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Keyboard, RotateCcw, X } from "lucide-react";
+import {
+  BackgroundSettings,
+  UpdateBackgroundSettingsInput,
+} from "../services/tauriApi";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type FontScale = "sm" | "md" | "lg";
@@ -21,10 +25,65 @@ export const DEFAULT_SETTINGS: AppSettings = {
   markdownWidth: "standard",
 };
 
+const SHORTCUT_PRESETS = ["Ctrl+Alt+O", "Ctrl+Shift+O", "Alt+Space", "Ctrl+Alt+Space"];
+
+function formatKeyEventToShortcut(e: KeyboardEvent): string | null {
+  const modifiers: string[] = [];
+  if (e.ctrlKey) modifiers.push("Ctrl");
+  if (e.altKey) modifiers.push("Alt");
+  if (e.shiftKey) modifiers.push("Shift");
+  if (e.metaKey) modifiers.push("Super");
+
+  // Require at least one modifier so a single letter doesn't hijack global typing
+  if (modifiers.length === 0) return null;
+
+  const code = e.code;
+  if (
+    code === "ControlLeft" ||
+    code === "ControlRight" ||
+    code === "AltLeft" ||
+    code === "AltRight" ||
+    code === "ShiftLeft" ||
+    code === "ShiftRight" ||
+    code === "MetaLeft" ||
+    code === "MetaRight"
+  ) {
+    return null;
+  }
+
+  let keyName: string | null = null;
+  if (code === "Space") {
+    keyName = "Space";
+  } else if (code.startsWith("Key") && code.length === 4) {
+    keyName = code.slice(3);
+  } else if (code.startsWith("Digit") && code.length === 6) {
+    keyName = code.slice(5);
+  } else if (/^F([1-9]|1[0-2])$/.test(code)) {
+    keyName = code;
+  } else if (
+    code === "Tab" ||
+    code === "Enter" ||
+    code === "Backspace" ||
+    code === "Insert" ||
+    code === "Home" ||
+    code === "End" ||
+    code === "PageUp" ||
+    code === "PageDown"
+  ) {
+    keyName = code;
+  }
+
+  if (!keyName) return null;
+  return [...modifiers, keyName].join("+");
+}
+
 interface SettingsModalProps {
   open: boolean;
   settings: AppSettings;
+  backgroundSettings: BackgroundSettings;
+  backgroundError: string | null;
   onChange: (patch: Partial<AppSettings>) => void;
+  onUpdateBackground: (patch: UpdateBackgroundSettingsInput) => void;
   onReset: () => void;
   onClose: () => void;
 }
@@ -32,11 +91,15 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   settings,
+  backgroundSettings,
+  backgroundError,
   onChange,
+  onUpdateBackground,
   onReset,
   onClose,
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [recordingShortcut, setRecordingShortcut] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -44,9 +107,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open && !dialog.open) {
       dialog.showModal();
     } else if (!open && dialog.open) {
+      setRecordingShortcut(false);
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!recordingShortcut) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setRecordingShortcut(false);
+        return;
+      }
+      const formatted = formatKeyEventToShortcut(e);
+      if (formatted) {
+        setRecordingShortcut(false);
+        onUpdateBackground({ globalShortcut: formatted });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [recordingShortcut, onUpdateBackground]);
+
+  const isPreset = SHORTCUT_PRESETS.includes(backgroundSettings.globalShortcut);
 
   return (
     <dialog
@@ -55,6 +140,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       aria-labelledby="settings-title"
       onCancel={(e) => {
         e.preventDefault();
+        if (recordingShortcut) {
+          setRecordingShortcut(false);
+          return;
+        }
         onClose();
       }}
       onClick={(e) => {
@@ -67,7 +156,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <header className="settings-header">
           <div>
             <h2 id="settings-title">Configuración</h2>
-            <p className="settings-subtitle">Preferencias de lectura y apariencia</p>
+            <p className="settings-subtitle">
+              Preferencias de lectura, apariencia y ejecución en segundo plano
+            </p>
           </div>
           <button
             type="button"
@@ -81,6 +172,117 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </header>
 
         <div className="settings-body">
+          <section className="settings-section">
+            <h3>Segundo plano y acceso rápido</h3>
+
+            <div className="settings-row">
+              <div className="settings-label">
+                <strong>Mantener en segundo plano al cerrar</strong>
+                <span>
+                  Oculta la ventana en la bandeja del sistema en lugar de cerrar la app
+                </span>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={backgroundSettings.keepInBackground}
+                  onChange={(e) =>
+                    onUpdateBackground({ keepInBackground: e.target.checked })
+                  }
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </label>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-label">
+                <strong>Iniciar con Windows</strong>
+                <span>Arranca automáticamente en segundo plano al iniciar sesión</span>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={backgroundSettings.autostartEnabled}
+                  onChange={(e) =>
+                    onUpdateBackground({ autostartEnabled: e.target.checked })
+                  }
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </label>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-label">
+                <strong>Atajo de teclado global</strong>
+                <span>
+                  Abre el archivo seleccionado en el Explorador (o el selector de archivos)
+                </span>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={backgroundSettings.globalShortcutEnabled}
+                  onChange={(e) =>
+                    onUpdateBackground({ globalShortcutEnabled: e.target.checked })
+                  }
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </label>
+            </div>
+
+            {backgroundSettings.globalShortcutEnabled && (
+              <div className="settings-row">
+                <div className="settings-label">
+                  <strong>Combinación del atajo global</strong>
+                  <span>
+                    {recordingShortcut
+                      ? "Pulsa una combinación (ej. Ctrl+Alt+O) o Esc para cancelar"
+                      : "Funciona incluso cuando Fast Viewer está en segundo plano"}
+                  </span>
+                </div>
+                <div className="shortcut-controls">
+                  <select
+                    className="settings-select"
+                    value={isPreset ? backgroundSettings.globalShortcut : "__custom__"}
+                    onChange={(e) => {
+                      if (e.target.value !== "__custom__") {
+                        setRecordingShortcut(false);
+                        onUpdateBackground({ globalShortcut: e.target.value });
+                      }
+                    }}
+                    aria-label="Seleccionar atajo global predefinido"
+                  >
+                    {SHORTCUT_PRESETS.map((preset) => (
+                      <option key={preset} value={preset}>
+                        {preset}
+                      </option>
+                    ))}
+                    {!isPreset && (
+                      <option value="__custom__">
+                        {backgroundSettings.globalShortcut}
+                      </option>
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    className={`shortcut-recorder-btn ${recordingShortcut ? "recording" : ""}`}
+                    onClick={() => setRecordingShortcut((v) => !v)}
+                    title="Grabar combinación de teclas personalizada"
+                  >
+                    <Keyboard size={13} />
+                    <span>{recordingShortcut ? "Pulsando..." : "Grabar"}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {backgroundError && (
+              <div className="settings-error-banner" role="alert">
+                {backgroundError}
+              </div>
+            )}
+          </section>
+
           <section className="settings-section">
             <h3>Apariencia</h3>
 
@@ -211,6 +413,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <section className="settings-section">
             <h3>Atajos de teclado</h3>
             <div className="shortcuts-grid">
+              <div className="shortcut-item">
+                <span>Abrir rápido (global)</span>
+                <kbd>
+                  {backgroundSettings.globalShortcutEnabled
+                    ? backgroundSettings.globalShortcut
+                    : "Desactivado"}
+                </kbd>
+              </div>
               <div className="shortcut-item">
                 <span>Abrir archivo</span>
                 <kbd>Ctrl + O</kbd>
