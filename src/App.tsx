@@ -253,29 +253,93 @@ export default function App() {
     }
   }, [handleOpenPaths]);
 
+  const closeTabs = useCallback(
+    (pathsToClose: string[], preferredActivePath?: string | null) => {
+      if (pathsToClose.length === 0) return;
+      const closeSet = new Set(pathsToClose);
+      const nextTabs = tabs.filter((t) => !closeSet.has(t.path));
+
+      let nextActive = activePath;
+      if (activePath && closeSet.has(activePath)) {
+        if (
+          preferredActivePath &&
+          nextTabs.some((t) => t.path === preferredActivePath)
+        ) {
+          nextActive = preferredActivePath;
+        } else {
+          const firstClosedIdx = tabs.findIndex((t) => closeSet.has(t.path));
+          const fallback =
+            nextTabs[Math.min(Math.max(firstClosedIdx, 0), nextTabs.length - 1)] ??
+            null;
+          nextActive = fallback ? fallback.path : null;
+        }
+      }
+
+      setTabs(nextTabs);
+      if (nextActive !== activePath) {
+        setActivePath(nextActive);
+        if (nextActive && !payloads[nextActive]) {
+          void loadFilePayload(nextActive);
+        }
+      }
+
+      setPayloads((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const p of pathsToClose) {
+          if (p in next) {
+            delete next[p];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+
+      for (const p of pathsToClose) {
+        delete viewStateRef.current[p];
+        void closeFile(p).catch(() => {});
+      }
+    },
+    [tabs, activePath, payloads, loadFilePayload],
+  );
+
   const handleCloseTab = useCallback(
     (pathToClose: string) => {
-      setTabs((prev) => {
-        const idx = prev.findIndex((t) => t.path === pathToClose);
-        if (idx === -1) return prev;
-        const next = prev.filter((t) => t.path !== pathToClose);
-        if (activePath === pathToClose) {
-          const fallback = next[Math.min(idx, next.length - 1)] ?? null;
-          setActivePath(fallback ? fallback.path : null);
-        }
-        return next;
-      });
-      setPayloads((prev) => {
-        if (!(pathToClose in prev)) return prev;
-        const next = { ...prev };
-        delete next[pathToClose];
-        return next;
-      });
-      delete viewStateRef.current[pathToClose];
-      void closeFile(pathToClose).catch(() => {});
+      closeTabs([pathToClose]);
     },
-    [activePath],
+    [closeTabs],
   );
+
+  const handleCloseLeft = useCallback(
+    (targetPath: string) => {
+      const idx = tabs.findIndex((t) => t.path === targetPath);
+      if (idx <= 0) return;
+      closeTabs(
+        tabs.slice(0, idx).map((t) => t.path),
+        targetPath,
+      );
+    },
+    [tabs, closeTabs],
+  );
+
+  const handleCloseRight = useCallback(
+    (targetPath: string) => {
+      const idx = tabs.findIndex((t) => t.path === targetPath);
+      if (idx === -1 || idx >= tabs.length - 1) return;
+      closeTabs(
+        tabs.slice(idx + 1).map((t) => t.path),
+        targetPath,
+      );
+    },
+    [tabs, closeTabs],
+  );
+
+  const handleCloseAll = useCallback(() => {
+    closeTabs(
+      tabs.map((t) => t.path),
+      null,
+    );
+  }, [tabs, closeTabs]);
 
   // Load background & global shortcut settings from Rust backend
   useEffect(() => {
@@ -522,6 +586,9 @@ export default function App() {
             }
           }}
           onClose={handleCloseTab}
+          onCloseLeft={handleCloseLeft}
+          onCloseRight={handleCloseRight}
+          onCloseAll={handleCloseAll}
           onAdd={() => void handlePickFiles()}
         />
 

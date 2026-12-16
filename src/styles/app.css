@@ -549,6 +549,84 @@ body,
   background-color: var(--bg-hover);
 }
 
+/* Tab context menu (Popover + CSS Anchor Positioning) */
+.tab-menu-anchor {
+  position: fixed;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+  anchor-name: --tab-context-anchor;
+}
+
+.tab-context-menu {
+  margin: 0;
+  padding: 4px;
+  min-width: 196px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  user-select: none;
+}
+
+@supports (position-area: block-end span-inline-end) {
+  .tab-context-menu {
+    inset: auto;
+    position-anchor: --tab-context-anchor;
+    position-area: block-end span-inline-end;
+    position-try: flip-inline, flip-block, flip-start;
+  }
+}
+
+.tab-context-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tab-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.tab-context-menu-item:hover:not(:disabled),
+.tab-context-menu-item:focus-visible:not(:disabled) {
+  background-color: var(--bg-hover);
+  outline: none;
+}
+
+.tab-context-menu-item.danger:hover:not(:disabled),
+.tab-context-menu-item.danger:focus-visible:not(:disabled) {
+  background-color: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+.tab-context-menu-item:disabled {
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tab-context-menu-sep {
+  margin: 3px 6px;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+}
+
 /* Viewers shared */
 .viewer-container {
   display: flex;
