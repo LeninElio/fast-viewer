@@ -1,6 +1,6 @@
 [package]
 name = "fast-viewer"
-version = "0.1.0"
+version = "0.1.1"
 description = "Visor de documentos multi-formato de alto rendimiento (Tauri v2 + Rust)"
 authors = ["fast-viewer"]
 edition = "2021"

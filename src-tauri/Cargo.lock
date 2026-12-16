@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "fast-viewer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ammonia",
  "content_inspector",

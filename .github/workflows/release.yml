@@ -41,5 +41,5 @@ jobs:
           tagName: 'v__VERSION__'
           releaseName: 'Fast Viewer v__VERSION__'
           releaseBody: 'Descarga el instalador para Windows (.exe) desde la sección Assets.'
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
